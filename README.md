@@ -23,9 +23,10 @@ placement hints, and launch timing. Achieve co-residency and the *payoff* scales
 with how tightly you co-locate — same host (memory-bus/DRAM channels), same
 socket (LLC Prime+Probe, key extraction), same core (L1/Foreshadow), same SMT
 sibling (MDS). And short of host co-residency, mere **one-hop network adjacency**
-(same subnet/AZ) exposes link-scoped IPv6/ND and network-gear bugs an
-Internet-distant attacker can't reach (e.g. CVE-2007-1365, CVE-2021-24086,
-Ripple20, AMNESIA:33). The full, citation-verified grounding is in
+(same subnet/AZ) exposes link-scoped IPv6/ND and on-link host/embedded/network-gear
+TCP/IP-stack bugs an Internet-distant attacker can't reach (e.g. the OpenBSD ICMPv6
+mbuf RCE CVE-2007-1365 and Windows IPv6 DoS CVE-2021-24086 in host stacks; Ripple20
+and AMNESIA:33 in embedded/gear stacks). The full, citation-verified grounding is in
 **[docs/literature-review.md](docs/literature-review.md)**.
 
 ## Architecture: three decoupled layers, one contract
@@ -67,7 +68,7 @@ cloudfall enumerate --fixtures --out matrix.json
 cloudfall plan --matrix matrix.json --mode provider_foreach --out out/tofu
 cloudfall plan --matrix matrix.json --mode codegen          --out out/tofu-static
 
-# 3. validate the co-residency verifier pipeline locally
+# 3. validate the memory-bus (same_host) verifier pipeline locally
 make -C native/membus
 cloudfall verify selftest
 

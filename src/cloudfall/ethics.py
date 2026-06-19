@@ -44,9 +44,12 @@ def is_authorized(flag: bool = False) -> bool:
 def require_authorization(action: str, *, flag: bool = False) -> None:
     """Raise unless the operator has acknowledged authorization.
 
-    Call this from any command that (a) calls a real cloud API, (b) applies
-    OpenTofu, or (c) sends active/malformed packets. Dry-run, fixtures, and
-    pure codegen do NOT call this — they touch nothing.
+    Call this from any command that (a) calls a real cloud API or (b) sends
+    active/malformed packets. Dry-run, fixtures, and pure codegen do NOT call
+    this — they touch nothing. Note: CloudFall does not apply OpenTofu itself
+    (you run ``tofu apply`` directly), so there is no apply-time gate here; the
+    generated config is tagged own-account-only and applying it is the
+    operator's responsibility (see ETHICS.md).
     """
     if is_authorized(flag):
         return

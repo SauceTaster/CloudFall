@@ -49,6 +49,13 @@ class CloudEnumerator(abc.ABC):
 
 def fingerprint_account(account_id: str, salt: str = "cloudfall") -> str:
     """Salted, truncated hash so a published matrix can be de-duplicated/grouped
-    without leaking the real account id."""
+    without printing the raw account id.
+
+    This is OBFUSCATION, not strong anonymization: the default salt is public and
+    cloud account-id spaces are small (a 12-digit AWS account id is ~10^12), so a
+    known-salt hash is confirmable by brute force against a guessed id. If the
+    account id must stay secret in a published matrix, pass your own private
+    ``salt`` or set ``account_fingerprint=None`` and omit it entirely.
+    """
     h = hashlib.sha256(f"{salt}:{account_id}".encode()).hexdigest()
     return f"acct_{h[:16]}"

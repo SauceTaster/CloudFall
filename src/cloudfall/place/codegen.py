@@ -16,10 +16,14 @@ Two emit modes, both grounded in docs/literature-review.md §6.2:
 
 Both modes place instances by **physical ``az_id``** (via an ``aws_subnet`` with
 ``availability_zone_id``), never by AZ name — so the generated config is
-portable across accounts. The AZ name is carried only as a comment/tag.
+portable across accounts. The AZ name is carried only as a comment/tag. Both
+also realize the placement-group dimension: ``cluster``/``spread``/``partition``
+cells get an ``aws_placement_group`` and ``dedicated`` cells get
+``tenancy = "dedicated"`` (the same-host co-residency lever from §3).
 
-Generation touches nothing in the cloud; it requires no authorization. Applying
-the output does — that gate lives at ``cloudfall plan --apply`` time.
+Generation touches nothing in the cloud and requires no authorization. Applying
+the output does — but CloudFall does NOT wrap apply; you run ``tofu apply``
+directly (which is where billing and own-account responsibility kick in).
 """
 
 from __future__ import annotations
@@ -33,9 +37,14 @@ from ..model import Cloud, PlacementMatrix
 
 _TEMPLATES = Path(__file__).parent / "templates"
 
+# Placement strategies that map to an aws_placement_group (vs "dedicated" tenancy / "none").
+_PG_STRATEGIES = ("cluster", "spread", "partition")
+_DEFAULT_PARTITIONS = 2
+
 
 def _sanitize(s: str) -> str:
-    """HCL-safe identifier."""
+    """HCL-safe identifier. NOTE: not injective (collapses every non-alnum char
+    to '_'), so callers must guard for collisions on the sanitized result."""
     out = re.sub(r"[^a-zA-Z0-9]", "_", s)
     return out if out[:1].isalpha() or out[:1] == "_" else f"c_{out}"
 
@@ -53,9 +62,10 @@ def _env() -> Environment:
 def _context(matrix: PlacementMatrix, cloud: Cloud):
     """Flatten the matrix into a render context with stable CIDRs and names.
 
-    Returns (regions, region_cidrs, cells_ctx, regions_with_cells). Raises on
-    the scaffold's documented size limits (256 regions / 256 cells-per-region)
-    rather than silently producing colliding CIDRs."""
+    Returns (regions, region_cidrs, cells_ctx, regions_with_cells,
+    placement_groups). Raises on duplicate keys, sanitized-name collisions, and
+    the scaffold's documented size limits, rather than silently producing
+    colliding/lossy HCL."""
     cells = [c for c in matrix.cells if c.cloud == cloud]
     if cloud != Cloud.AWS:
         raise NotImplementedError(
@@ -73,12 +83,17 @@ def _context(matrix: PlacementMatrix, cloud: Cloud):
 
     region_cidrs = {r: f"10.{i}.0.0/16" for i, r in enumerate(regions)}
 
-    # Cell keys must be unique: both emit modes key resources on cell.key, so a
-    # collision would silently drop a cell (provider_foreach map) or fail to
-    # apply (codegen). Fail loudly instead. A collision means the matrix has two
-    # cells with the same (cloud, region, az_id, resource_type, placement) —
-    # usually a malformed enumerator or a bad fixture.
+    # Two uniqueness invariants both modes rely on:
+    #  * raw cell.key unique — else provider_foreach silently collapses map entries.
+    #  * _sanitize(cell.key) unique — else codegen emits duplicate HCL resource
+    #    names (since _sanitize is not injective). A real matrix won't hit the
+    #    sanitized case, but a hand-edited one can; fail loudly either way.
     seen_keys: set[str] = set()
+    seen_names: set[str] = set()
+    placement_groups: dict[str, dict] = {}
+
+    per_region_idx: dict[str, int] = {}
+    cells_ctx = []
     for c in cells:
         if c.key in seen_keys:
             raise ValueError(
@@ -87,10 +102,15 @@ def _context(matrix: PlacementMatrix, cloud: Cloud):
                 "their own zone IDs)."
             )
         seen_keys.add(c.key)
+        name = _sanitize(c.key)
+        if name in seen_names:
+            raise ValueError(
+                f"two cells map to the same HCL identifier {name!r} after sanitizing; "
+                "their keys differ only by characters that collapse to '_'. Disambiguate "
+                "the resource_type / placement so sanitized names stay unique."
+            )
+        seen_names.add(name)
 
-    per_region_idx: dict[str, int] = {}
-    cells_ctx = []
-    for c in cells:
         ri = regions.index(c.region)
         j = per_region_idx.get(c.region, 0)
         if j > 255:
@@ -101,29 +121,58 @@ def _context(matrix: PlacementMatrix, cloud: Cloud):
         per_region_idx[c.region] = j + 1
         if ":" not in c.resource_type:
             raise ValueError(f"resource_type {c.resource_type!r} must be 'provider:type'")
+
+        strategy = c.placement_group.strategy.value  # none|cluster|spread|partition|dedicated
+        tenancy = "dedicated" if strategy == "dedicated" else "default"
+        pg_key: str | None = None
+        pg_name: str | None = None
+        if strategy in _PG_STRATEGIES:
+            pcount = c.placement_group.partition_count or (
+                _DEFAULT_PARTITIONS if strategy == "partition" else None
+            )
+            pg_key = f"{c.region}/{strategy}" + (f"/{pcount}" if strategy == "partition" else "")
+            pg_name = _sanitize(pg_key)
+            placement_groups.setdefault(
+                pg_key,
+                {
+                    "key": pg_key,
+                    "name": pg_name,
+                    "region": c.region,
+                    "region_name": _sanitize(c.region),
+                    "strategy": strategy,
+                    "partition_count": pcount,
+                },
+            )
+
         cells_ctx.append(
             {
                 "key": c.key,
-                "name": _sanitize(c.key),
+                "name": name,
                 "region": c.region,
                 "region_name": _sanitize(c.region),
                 "az_id": c.az_id,
                 "az_name": c.az_name,
                 "instance_type": c.resource_type.split(":", 1)[1],
                 "subnet_cidr": f"10.{ri}.{j}.0/24",
+                "strategy": strategy,
+                "tenancy": tenancy,
+                "pg_key": pg_key,
+                "pg_name": pg_name,
             }
         )
 
+    pg_list = list(placement_groups.values())
     regions_with_cells = [
         {
             "region": r,
             "region_name": _sanitize(r),
             "region_cidr": region_cidrs[r],
             "cells": [cc for cc in cells_ctx if cc["region"] == r],
+            "placement_groups": [pg for pg in pg_list if pg["region"] == r],
         }
         for r in regions
     ]
-    return regions, region_cidrs, cells_ctx, regions_with_cells
+    return regions, region_cidrs, cells_ctx, regions_with_cells, pg_list
 
 
 def generate(
@@ -138,7 +187,7 @@ def generate(
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     env = _env()
-    regions, region_cidrs, cells_ctx, regions_with_cells = _context(matrix, cloud)
+    regions, region_cidrs, cells_ctx, regions_with_cells, placement_groups = _context(matrix, cloud)
     written: list[Path] = []
 
     def _render(template: str, filename: str, **ctx) -> None:
@@ -152,6 +201,7 @@ def generate(
         region_cidrs=region_cidrs,
         cells=cells_ctx,
         regions_with_cells=regions_with_cells,
+        placement_groups=placement_groups,
         run_id=run_id,
         mode=mode,
         cell_count=len(cells_ctx),
@@ -165,7 +215,8 @@ def generate(
     elif mode == "codegen":
         _render("versions_static.tf.j2", "versions.tf", **common)
         for rwc in regions_with_cells:
-            # rwc overrides common so the region template sees region-scoped `cells`.
+            # rwc overrides common so the region template sees region-scoped
+            # `cells` and `placement_groups`.
             _render("region_static.tf.j2", f"region_{rwc['region_name']}.tf", **{**common, **rwc})
     else:
         raise ValueError(f"unknown mode {mode!r}; expected 'provider_foreach' or 'codegen'")

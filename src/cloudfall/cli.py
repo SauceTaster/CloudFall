@@ -143,10 +143,25 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
 
 def _hostport(s: str) -> tuple[str, int]:
-    host, _, port = s.rpartition(":")
-    if not host:
-        raise SystemExit(f"expected HOST:PORT, got {s!r}")
-    return host, int(port)
+    # Bracketed IPv6 literal: [2001:db8::1]:443
+    if s.startswith("["):
+        host_part, sep, port_part = s.partition("]")
+        if not sep or not port_part.startswith(":"):
+            raise SystemExit(f"expected [IPv6]:PORT, got {s!r}")
+        host, port = host_part[1:], port_part[1:]
+    else:
+        host, sep, port = s.rpartition(":")
+        if not sep or not host:
+            raise SystemExit(f"expected HOST:PORT, got {s!r}")
+        if ":" in host:  # unbracketed IPv6 would silently misparse
+            raise SystemExit(f"ambiguous IPv6 address; bracket it as [addr]:port: {s!r}")
+    try:
+        port_i = int(port)
+    except ValueError:
+        raise SystemExit(f"invalid port in {s!r}")
+    if not 0 < port_i < 65536:
+        raise SystemExit(f"port out of range in {s!r}")
+    return host, port_i
 
 
 # -- info -------------------------------------------------------------------

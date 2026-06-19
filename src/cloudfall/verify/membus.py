@@ -61,12 +61,15 @@ def ensure_probe() -> Path:
 def _run(mode: str, *, duration_ms: int, buffer_kb: int = 16384) -> list[float]:
     """Run the probe and parse one latency sample per CSV line (ns/op)."""
     probe = ensure_probe()
-    proc = subprocess.run(
-        [str(probe), mode, str(duration_ms), str(buffer_kb)],
-        capture_output=True,
-        text=True,
-        timeout=duration_ms / 1000.0 + 30,
-    )
+    try:
+        proc = subprocess.run(
+            [str(probe), mode, str(duration_ms), str(buffer_kb)],
+            capture_output=True,
+            text=True,
+            timeout=duration_ms / 1000.0 + 30,
+        )
+    except subprocess.TimeoutExpired as e:
+        raise ProbeUnavailable(f"probe '{mode}' timed out (hung?)") from e
     if proc.returncode != 0:
         raise ProbeUnavailable(f"probe '{mode}' exited {proc.returncode}: {proc.stderr.strip()}")
     samples: list[float] = []

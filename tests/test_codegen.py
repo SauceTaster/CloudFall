@@ -37,6 +37,39 @@ def test_codegen_mode_emits_one_file_per_region(tmp_path):
     assert "for_each = var.regions" not in sample
 
 
+def test_placement_groups_emitted_foreach(tmp_path):
+    codegen.generate(load_fixture(), tmp_path, mode="provider_foreach")
+    main = (tmp_path / "main.tf").read_text()
+    assert 'resource "aws_placement_group" "pg"' in main
+    assert 'strategy        = each.value.strategy' in main
+    assert "aws_placement_group.pg[each.value.pg_key].name" in main
+    assert "tenancy         = each.value.tenancy" in main
+    # the fixture carries cluster/spread/partition + a dedicated cell
+    assert '"cluster"' in main and '"spread"' in main and '"partition"' in main
+    assert '"dedicated"' in main
+
+
+def test_placement_groups_emitted_codegen(tmp_path):
+    codegen.generate(load_fixture(), tmp_path, mode="codegen")
+    use1 = (tmp_path / "region_us_east_1.tf").read_text()
+    assert 'resource "aws_placement_group"' in use1
+    assert 'strategy        = "cluster"' in use1
+    assert "partition_count = 3" in use1
+    assert 'tenancy         = "dedicated"' in use1
+    assert "placement_group = aws_placement_group." in use1
+
+
+def test_sanitized_name_collision_raises(tmp_path):
+    from cloudfall.model import PlacementCell, PlacementMatrix
+
+    m = PlacementMatrix()
+    # distinct raw keys (. vs -) that collapse to the same sanitized HCL name
+    m.add(PlacementCell(Cloud.AWS, "us-east-1", "ec2:t3.micro", az_id="use1-az1"))
+    m.add(PlacementCell(Cloud.AWS, "us-east-1", "ec2:t3-micro", az_id="use1-az1"))
+    with pytest.raises(ValueError, match="same HCL identifier"):
+        codegen.generate(m, tmp_path, mode="codegen")
+
+
 def test_duplicate_cell_key_raises(tmp_path):
     from cloudfall.model import PlacementCell, PlacementMatrix
 

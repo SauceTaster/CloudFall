@@ -38,16 +38,25 @@
 #include <signal.h>
 #include <unistd.h>
 
+/* SPLIT_OFFSET is chosen per operand width so the locked RMW genuinely straddles
+ * the 64-byte cache-line boundary (the condition that escalates to a bus lock):
+ *   - x86_64: 8-byte op at offset 60 touches bytes 60..67 -> crosses into line 1.
+ *   - i386:   4-byte op at offset 62 touches bytes 62..65 -> crosses into line 1.
+ *             (offset 60 + 4 bytes would stay inside line 0 and NOT split.)
+ */
 #if defined(__x86_64__)
 #define HAMMER() __asm__ __volatile__("lock; addq $1, %0" : "+m"(*target) : : "memory", "cc")
 #define HAVE_BUSLOCK 1
+#define SPLIT_OFFSET 60
 #elif defined(__i386__)
 #define HAMMER() \
     __asm__ __volatile__("lock; addl $1, %0" : "+m"(*(volatile uint32_t *)target) : : "memory", "cc")
 #define HAVE_BUSLOCK 1
+#define SPLIT_OFFSET 62
 #else
 #define HAMMER() __atomic_fetch_add(target, 1, __ATOMIC_SEQ_CST)
 #define HAVE_BUSLOCK 0
+#define SPLIT_OFFSET 0
 #endif
 
 static double now_ns(void) {
@@ -81,14 +90,12 @@ static int run_sender(int duration_ms) {
         return 1;
     }
     memset(raw, 0, 128);
-#if HAVE_BUSLOCK
-    size_t off = 60; /* 8-byte access at offset 60 straddles the 64B line boundary */
-#else
-    size_t off = 0;
+#if !HAVE_BUSLOCK
     fprintf(stderr,
             "# sender: bus-lock split trick is x86-only; using aligned atomic "
             "(weaker, often host-local signal)\n");
 #endif
+    size_t off = SPLIT_OFFSET;
     volatile uint64_t *target = (volatile uint64_t *)((unsigned char *)raw + off);
     double end = now_ns() + (double)duration_ms * 1e6;
     uint64_t i = 0;
@@ -168,6 +175,9 @@ int main(int argc, char **argv) {
     size_t buffer_kb = (argc >= 4) ? (size_t)strtoull(argv[3], NULL, 10) : 16384;
     if (duration_ms <= 0) duration_ms = 2000;
     if (buffer_kb < 64) buffer_kb = 64;
+    /* Upper clamp: avoid size_t overflow in buffer_kb*1024 and absurd allocations. */
+    const size_t MAX_KB = (size_t)4 * 1024 * 1024; /* 4 GiB working set */
+    if (buffer_kb > MAX_KB) buffer_kb = MAX_KB;
 
     if (strcmp(argv[1], "sender") == 0) return run_sender(duration_ms);
     if (strcmp(argv[1], "receiver") == 0) return run_receiver(duration_ms, buffer_kb);

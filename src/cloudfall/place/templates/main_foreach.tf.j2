@@ -3,6 +3,11 @@ locals {
 {% for r in regions %}    "{{ r }}" = "{{ region_cidrs[r] }}"
 {% endfor %}  }
 
+  # Placement groups (cluster/spread/partition) referenced by cells below.
+  placement_groups = {
+{% for pg in placement_groups %}    "{{ pg.key }}" = { region = "{{ pg.region }}", name = "{{ pg.name }}", strategy = "{{ pg.strategy }}", partition_count = {{ pg.partition_count if pg.partition_count is not none else "null" }} }
+{% endfor %}  }
+
   # One entry per placement cell. Identity is keyed on the PHYSICAL az_id, never
   # the per-account AZ name — that is the portability fix (see literature-review §6.1).
   cells = {
@@ -12,6 +17,8 @@ locals {
       az_name       = {{ '"' ~ c.az_name ~ '"' if c.az_name else "null" }}  # per-account name, informational only
       instance_type = "{{ c.instance_type }}"
       subnet_cidr   = "{{ c.subnet_cidr }}"
+      pg_key        = {{ '"' ~ c.pg_key ~ '"' if c.pg_key else "null" }}
+      tenancy       = "{{ c.tenancy }}"
     }
 {% endfor %}  }
 }
@@ -39,13 +46,25 @@ resource "aws_subnet" "cell" {
   cidr_block           = each.value.subnet_cidr
 }
 
+# Placement groups: the same-host co-residency lever (cluster packs onto shared
+# hardware). "dedicated" cells use instance tenancy instead (the inverse).
+resource "aws_placement_group" "pg" {
+  for_each        = local.placement_groups
+  provider        = aws.by_region[each.value.region]
+  name            = "cloudfall-${each.value.name}"
+  strategy        = each.value.strategy
+  partition_count = each.value.strategy == "partition" ? each.value.partition_count : null
+}
+
 resource "aws_instance" "probe" {
   for_each = local.cells
 
-  provider      = aws.by_region[each.value.region]
-  ami           = data.aws_ssm_parameter.al2023[each.value.region].value
-  instance_type = each.value.instance_type
-  subnet_id     = aws_subnet.cell[each.key].id
+  provider        = aws.by_region[each.value.region]
+  ami             = data.aws_ssm_parameter.al2023[each.value.region].value
+  instance_type   = each.value.instance_type
+  subnet_id       = aws_subnet.cell[each.key].id
+  tenancy         = each.value.tenancy
+  placement_group = each.value.pg_key != null ? aws_placement_group.pg[each.value.pg_key].name : null
 
   tags = {
     Name            = "cloudfall-${each.key}"

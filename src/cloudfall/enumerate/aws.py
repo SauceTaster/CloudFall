@@ -48,14 +48,18 @@ class AwsEnumerator(CloudEnumerator):
     # -- boto3 plumbing -----------------------------------------------------
 
     def _client(self, service: str, region: str | None = None):
-        try:
-            import boto3  # noqa: PLC0415
-        except ImportError as e:  # pragma: no cover - exercised only without extra
-            raise RuntimeError(
-                "boto3 not installed. Install with `pip install cloudfall[aws]`, "
-                "or use --fixtures for an offline run."
-            ) from e
-        sess = self._session or boto3.Session()
+        sess = self._session
+        if sess is None:
+            # Only need boto3 to build a default session. An injected session
+            # (the test seam) drives the full enumeration path without boto3.
+            try:
+                import boto3  # noqa: PLC0415
+            except ImportError as e:  # pragma: no cover - exercised only without extra
+                raise RuntimeError(
+                    "boto3 not installed. Install with `pip install cloudfall[aws]`, "
+                    "or use --fixtures for an offline run."
+                ) from e
+            sess = boto3.Session()
         return sess.client(service, region_name=region)
 
     def account_fingerprint(self) -> str | None:
@@ -100,14 +104,25 @@ class AwsEnumerator(CloudEnumerator):
         for region in regions:
             offerings = self._offered_types_by_az_id(region)
             for z in self._zones(region):
-                if z.get("OptInStatus") == "not-opted-in":
-                    # Reachable only after opt-in; record it but flag it.
-                    opt_in = True
-                else:
-                    opt_in = z.get("OptInStatus") == "opted-in"
+                # OptInStatus is one of: opt-in-not-required | opted-in | not-opted-in
+                status = z.get("OptInStatus")
+                not_opted_in = status == "not-opted-in"
+                opt_in_required = status in ("opted-in", "not-opted-in")
                 az_id = z["ZoneId"]
                 offered = offerings.get(az_id, set())
-                for itype in sorted(want_types & offered) or []:
+                if not_opted_in:
+                    # describe-instance-type-offerings returns nothing for zones
+                    # the account hasn't opted into, so offerings are unknowable
+                    # here. Surface the placement *reach* anyway (the whole point
+                    # of the tool) for each requested type, with capacity unknown.
+                    itypes = sorted(want_types)
+                    capacity = CapacitySignal(
+                        kind="unknown", note="zone not opted-in; offerings unconfirmed until opt-in"
+                    )
+                else:
+                    itypes = sorted(want_types & offered)
+                    capacity = CapacitySignal(kind="reactive")
+                for itype in itypes:
                     cells.append(
                         PlacementCell(
                             cloud=Cloud.AWS,
@@ -118,9 +133,9 @@ class AwsEnumerator(CloudEnumerator):
                             zone_type=_ZONE_TYPE_MAP.get(
                                 z.get("ZoneType", "availability-zone"), ZoneType.UNKNOWN
                             ),
-                            opt_in_required=opt_in,
+                            opt_in_required=opt_in_required,
                             network_border_group=z.get("NetworkBorderGroup"),
-                            capacity=CapacitySignal(kind="reactive"),
+                            capacity=capacity,
                             raw={"group_name": z.get("GroupName")},
                         )
                     )
@@ -132,9 +147,17 @@ class AwsEnumerator(CloudEnumerator):
         """Best-effort capacity enrichment. Spot Placement Score needs >=3
         instance types (or attribute-based selection) per the API or the score
         is artificially low; we request per-AZ scores (SingleAvailabilityZone)."""
-        types = instance_types or sorted(
-            {c.resource_type.split(":", 1)[1] for c in matrix.cells if c.cloud == Cloud.AWS}
-        )
+        if instance_types:
+            types = sorted(set(instance_types))
+        else:
+            # Guard colon-less resource_types (possible via a hand-edited matrix).
+            types = sorted(
+                {
+                    c.resource_type.split(":", 1)[1]
+                    for c in matrix.cells
+                    if c.cloud == Cloud.AWS and ":" in c.resource_type
+                }
+            )
         if len(types) < 3:
             return  # API would return a misleadingly low score; skip honestly.
         ec2 = self._client("ec2", region="us-east-1")
