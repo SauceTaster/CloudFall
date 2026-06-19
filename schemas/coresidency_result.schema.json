@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/REPLACE_ME/CloudFall/schemas/coresidency_result.schema.json",
+  "$id": "https://github.com/SauceTaster/CloudFall/schemas/coresidency_result.schema.json",
   "title": "CloudFall Co-Residency Result",
   "description": "Verifier output for one ordered pair of deployed, own-account resources.",
   "type": "object",

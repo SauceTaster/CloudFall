@@ -32,8 +32,8 @@ dev = ["pytest>=8", "ruff>=0.5"]
 all = ["cloudfall[aws,azure,gcp,dev]"]
 
 [project.urls]
-Homepage = "https://github.com/REPLACE_ME/CloudFall"
-Documentation = "https://github.com/REPLACE_ME/CloudFall/tree/main/docs"
+Homepage = "https://github.com/SauceTaster/CloudFall"
+Documentation = "https://github.com/SauceTaster/CloudFall/tree/main/docs"
 
 [project.scripts]
 cloudfall = "cloudfall.cli:main"

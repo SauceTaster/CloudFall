@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/REPLACE_ME/CloudFall/schemas/placement_matrix.schema.json",
+  "$id": "https://github.com/SauceTaster/CloudFall/schemas/placement_matrix.schema.json",
   "title": "CloudFall Placement Matrix",
   "description": "The cross-cloud space of places a resource could be deployed. Enumerator output, placer input.",
   "type": "object",

@@ -4,7 +4,7 @@ message: "If you use CloudFall in research, please cite it and the underlying li
 type: software
 authors:
   - name: "CloudFall contributors"
-repository-code: "https://github.com/REPLACE_ME/CloudFall"
+repository-code: "https://github.com/SauceTaster/CloudFall"
 license: Apache-2.0
 keywords:
   - cloud security
