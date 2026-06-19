@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/REPLACE_ME/CloudFall/schemas/placement_matrix.schema.json",
+  "title": "CloudFall Placement Matrix",
+  "description": "The cross-cloud space of places a resource could be deployed. Enumerator output, placer input.",
+  "type": "object",
+  "required": ["schema_version", "cells"],
+  "properties": {
+    "schema_version": { "type": "string" },
+    "generated_at": { "type": "number", "description": "epoch seconds" },
+    "account_fingerprint": {
+      "type": ["string", "null"],
+      "description": "Salted hash of the account/subscription/project id. NEVER the raw id."
+    },
+    "clouds": { "type": "array", "items": { "enum": ["aws", "azure", "gcp"] } },
+    "notes": { "type": "string" },
+    "cells": { "type": "array", "items": { "$ref": "#/$defs/cell" } }
+  },
+  "$defs": {
+    "cell": {
+      "type": "object",
+      "required": ["cloud", "region", "resource_type"],
+      "properties": {
+        "cloud": { "enum": ["aws", "azure", "gcp"] },
+        "region": { "type": "string" },
+        "resource_type": {
+          "type": "string",
+          "description": "provider-prefixed type, e.g. 'ec2:t3.micro'"
+        },
+        "az_id": {
+          "type": ["string", "null"],
+          "description": "CANONICAL physical zone id (e.g. 'use1-az1'). Stable across accounts."
+        },
+        "az_name": {
+          "type": ["string", "null"],
+          "description": "per-account display name (e.g. 'us-east-1a'). NOT stable; never key on this."
+        },
+        "zone_type": {
+          "enum": ["availability-zone", "local-zone", "wavelength-zone", "edge", "unknown"]
+        },
+        "opt_in_required": { "type": "boolean" },
+        "network_border_group": { "type": ["string", "null"] },
+        "placement_group": {
+          "type": "object",
+          "properties": {
+            "strategy": { "enum": ["none", "cluster", "spread", "partition", "dedicated"] },
+            "partition_count": { "type": ["integer", "null"] }
+          }
+        },
+        "capacity": {
+          "type": "object",
+          "properties": {
+            "kind": { "enum": ["spot_placement_score", "reactive", "unknown"] },
+            "score": { "type": ["integer", "null"], "minimum": 1, "maximum": 10 },
+            "note": { "type": "string" }
+          }
+        },
+        "raw": { "type": "object" }
+      }
+    }
+  }
+}

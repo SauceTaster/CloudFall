@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cloudfall"
+version = "0.1.0"
+description = "A research scaffold for demonstrating cloud resource-placement reach and co-residency across all AZs/regions using OpenTofu."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+authors = [{ name = "CloudFall contributors" }]
+keywords = ["cloud-security", "co-residency", "side-channel", "opentofu", "terraform", "placement", "research"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Information Technology",
+    "Topic :: Security",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3.10",
+]
+# Core stays light so `pip install cloudfall` works without any cloud SDK.
+# The full dry-run pipeline (enumerate --fixtures | plan | verify selftest) needs only these.
+dependencies = [
+    "jinja2>=3.1",
+]
+
+[project.optional-dependencies]
+aws = ["boto3>=1.34"]
+azure = ["azure-identity>=1.15", "azure-mgmt-compute>=30", "azure-mgmt-subscription>=3"]
+gcp = ["google-cloud-compute>=1.14"]
+dev = ["pytest>=8", "ruff>=0.5"]
+all = ["cloudfall[aws,azure,gcp,dev]"]
+
+[project.urls]
+Homepage = "https://github.com/REPLACE_ME/CloudFall"
+Documentation = "https://github.com/REPLACE_ME/CloudFall/tree/main/docs"
+
+[project.scripts]
+cloudfall = "cloudfall.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+cloudfall = ["place/templates/*.j2", "enumerate/fixtures/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"

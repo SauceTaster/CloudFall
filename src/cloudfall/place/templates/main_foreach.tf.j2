@@ -1,0 +1,66 @@
+locals {
+  region_cidrs = {
+{% for r in regions %}    "{{ r }}" = "{{ region_cidrs[r] }}"
+{% endfor %}  }
+
+  # One entry per placement cell. Identity is keyed on the PHYSICAL az_id, never
+  # the per-account AZ name — that is the portability fix (see literature-review §6.1).
+  cells = {
+{% for c in cells %}    "{{ c.key }}" = {
+      region        = "{{ c.region }}"
+      az_id         = "{{ c.az_id }}"
+      az_name       = {{ '"' ~ c.az_name ~ '"' if c.az_name else "null" }}  # per-account name, informational only
+      instance_type = "{{ c.instance_type }}"
+      subnet_cidr   = "{{ c.subnet_cidr }}"
+    }
+{% endfor %}  }
+}
+
+# Latest Amazon Linux 2023 AMI, resolved per region (x86_64; adjust for arm64 types).
+data "aws_ssm_parameter" "al2023" {
+  for_each = var.regions
+  provider = aws.by_region[each.key]
+  name     = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64"
+}
+
+# One self-contained VPC per region (does not touch the default VPC).
+resource "aws_vpc" "region" {
+  for_each   = local.region_cidrs
+  provider   = aws.by_region[each.key]
+  cidr_block = each.value
+}
+
+# One subnet per cell, placed by PHYSICAL az_id => account-portable placement.
+resource "aws_subnet" "cell" {
+  for_each             = local.cells
+  provider             = aws.by_region[each.value.region]
+  vpc_id               = aws_vpc.region[each.value.region].id
+  availability_zone_id = each.value.az_id
+  cidr_block           = each.value.subnet_cidr
+}
+
+resource "aws_instance" "probe" {
+  for_each = local.cells
+
+  provider      = aws.by_region[each.value.region]
+  ami           = data.aws_ssm_parameter.al2023[each.value.region].value
+  instance_type = each.value.instance_type
+  subnet_id     = aws_subnet.cell[each.key].id
+
+  tags = {
+    Name            = "cloudfall-${each.key}"
+    cloudfall_az_id = each.value.az_id
+  }
+}
+
+output "probe_instances" {
+  description = "Deployed probes keyed by placement-cell. Feed private_ip pairs to `cloudfall verify`."
+  value = {
+    for k, inst in aws_instance.probe : k => {
+      id         = inst.id
+      private_ip = inst.private_ip
+      az_id      = local.cells[k].az_id
+      region     = local.cells[k].region
+    }
+  }
+}

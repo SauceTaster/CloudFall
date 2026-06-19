@@ -1,0 +1,36 @@
+# OpenTofu >= 1.9 provider-level for_each: one `aws` provider instance per region.
+#
+# Why this is the crux: stock Terraform configures providers at plan time, before
+# any computed value exists, so you CANNOT build provider blocks from a computed
+# for_each. OpenTofu 1.9 lifts that for plan-time-known, aliased providers — which
+# is exactly our case, since the region set comes from the placement matrix.
+#
+# Constraints honored here: the for_each value (var.regions) is plan-time-known,
+# the provider is aliased ("by_region"), and resources reference instances via
+# aws.by_region[<region>]. (Keep the resource for_each expression distinct from
+# the provider's so instances outlive resources on destroy.)
+
+variable "regions" {
+  type        = set(string)
+  description = "Regions to fan out across. Plan-time known (sourced from the matrix)."
+}
+
+variable "run_id" {
+  type        = string
+  default     = "{{ run_id }}"
+  description = "Stamped on every resource for attribution and teardown."
+}
+
+provider "aws" {
+  alias    = "by_region"
+  for_each = var.regions
+  region   = each.value
+
+  default_tags {
+    tags = {
+      cloudfall         = "true"
+      cloudfall_run_id  = var.run_id
+      cloudfall_purpose = "coresidency-research-own-account-only"
+    }
+  }
+}

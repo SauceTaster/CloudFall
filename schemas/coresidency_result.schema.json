@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/REPLACE_ME/CloudFall/schemas/coresidency_result.schema.json",
+  "title": "CloudFall Co-Residency Result",
+  "description": "Verifier output for one ordered pair of deployed, own-account resources.",
+  "type": "object",
+  "required": ["endpoint_a", "endpoint_b", "verdicts"],
+  "properties": {
+    "endpoint_a": { "type": "string" },
+    "endpoint_b": { "type": "string" },
+    "measured_at": { "type": "number" },
+    "notes": { "type": "string" },
+    "tightest_tier": {
+      "type": ["string", "null"],
+      "enum": ["same_az", "same_host", "same_socket_llc", "same_core", "same_smt_sibling", null]
+    },
+    "attacks_enabled": { "type": "array", "items": { "type": "string" } },
+    "verdicts": {
+      "type": "object",
+      "description": "keyed by tier name",
+      "additionalProperties": { "$ref": "#/$defs/verdict" }
+    }
+  },
+  "$defs": {
+    "verdict": {
+      "type": "object",
+      "required": ["tier", "decided"],
+      "properties": {
+        "tier": {
+          "enum": ["same_az", "same_host", "same_socket_llc", "same_core", "same_smt_sibling"]
+        },
+        "decided": {
+          "type": ["boolean", "null"],
+          "description": "true=co-resident at this tier; null=not tested / inconclusive"
+        },
+        "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+        "method": { "type": "string" },
+        "evidence": { "type": "object" }
+      }
+    }
+  }
+}

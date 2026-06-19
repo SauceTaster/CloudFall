@@ -1,0 +1,41 @@
+cff-version: 1.2.0
+title: "CloudFall: a research scaffold for cloud placement reach and co-residency demonstration"
+message: "If you use CloudFall in research, please cite it and the underlying literature in docs/literature-review.md."
+type: software
+authors:
+  - name: "CloudFall contributors"
+repository-code: "https://github.com/REPLACE_ME/CloudFall"
+license: Apache-2.0
+keywords:
+  - cloud security
+  - co-residency
+  - side-channel
+  - resource placement
+  - opentofu
+references:
+  - type: conference-paper
+    title: "Hey, You, Get Off of My Cloud: Exploring Information Leakage in Third-Party Compute Clouds"
+    authors:
+      - family-names: Ristenpart
+        given-names: Thomas
+      - family-names: Tromer
+        given-names: Eran
+      - family-names: Shacham
+        given-names: Hovav
+      - family-names: Savage
+        given-names: Stefan
+    year: 2009
+    collection-title: "ACM CCS"
+  - type: conference-paper
+    title: "A Placement Vulnerability Study in Multi-Tenant Public Clouds"
+    authors:
+      - family-names: Varadarajan
+        given-names: Venkatanathan
+      - family-names: Zhang
+        given-names: Yinqian
+      - family-names: Ristenpart
+        given-names: Thomas
+      - family-names: Swift
+        given-names: Michael
+    year: 2015
+    collection-title: "USENIX Security"

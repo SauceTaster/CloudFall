@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# Native build artifacts
+native/membus/membus_probe
+*.o
+
+# OpenTofu / Terraform
+*.tfstate
+*.tfstate.*
+.terraform/
+.terraform.lock.hcl
+crash.log
+*.tfvars
+!example*.tfvars
+
+# CloudFall generated output (don't commit live matrices / generated infra)
+/out/
+/*.matrix.json
+generated/
+
+# Credentials — never commit
+*.pem
+*.key
+credentials
+.env
+
+# OS
+.DS_Store
